@@ -5,13 +5,13 @@
  * Inteligência Geodésica, Roteamento Urbano/Rodoviário, Tracking Ao Vivo (Uber/iFood),
  * Otimizador Multi-Paradas (TSP 2-Opt), Praças de Pedágio ANTT e Renderizador SVG.
  *
- * 100% Soberano (Zero Google Maps / Zero Mapbox / Zero Terceiros).
+ * Sem Google Maps, Mapbox ou OSRM em tempo de execucao; tiles em R2 proprio derivados de OpenStreetMap.
  *
  * @license MIT
  * @see https://github.com/clepta2/rotas-pro
  */
 
-import { STYLES_CSS, HTML_INDEX, CLIENT_JS, OZPRO_MARK_SVG, MAPS_ENGINE_JS } from './site-assets.js';
+import { STYLES_CSS, HTML_INDEX, CLIENT_JS, ROTAS_MARK_SVG, MAPS_ENGINE_JS } from './site-assets.js';
 import { MUNICIPIOS_GEO_JS } from './municipios-geo-assets.js';
 import { rotearPorMalhaRealR2, rotearRodoviarioNacionalR2, deg2num } from './astar-routing.js';
 import { hqToRoutingTile } from './mvt-decoder.js';
@@ -29,6 +29,9 @@ import {
   detectarPontesViadutosNaRota,
   detectarRotatoriasNaRota,
   gerarRotasAlternativas,
+  resolverLocalAsync,
+  __paraEntradaRota,
+  __esc,
   PRACAS_PEDAGIO_BRASIL
 } from './rotas-pro.js';
 import {
@@ -236,11 +239,12 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+  'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Scope, Retry-After, Allow',
   'Access-Control-Max-Age': '86400',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'X-Ponte-Version': '3.0.0'
+  'X-Rotas-Version': '3.0.0'
 };
 
 const PLANOS_CONFIG = {
@@ -287,37 +291,53 @@ async function listarViagensR2(env) {
 }
 
 function resolverPlano(request) {
-  const auth = request.headers.get('Authorization') || '';
-  const xKey = request.headers.get('x-api-key') || '';
-  const url = new URL(request.url);
-  const qKey = url.searchParams.get('key') || url.searchParams.get('api_key') || '';
-  const token = (auth.startsWith('Bearer ') ? auth.slice(7) : (xKey || qKey)).trim();
-
-  if (!token) {
-    const ip = request.headers.get('cf-connecting-ip') || 'anonymous';
-    return { plano: 'free', keyId: `ip_${ip}`, config: PLANOS_CONFIG.free };
-  }
-  if (token.startsWith('rot_master_') || token.startsWith('pnt_live_')) {
-    return { plano: 'master', keyId: token, config: PLANOS_CONFIG.master };
-  }
-  if (token.startsWith('rot_biz_')) return { plano: 'business', keyId: token, config: PLANOS_CONFIG.business };
-  if (token.startsWith('rot_pro_')) return { plano: 'pro', keyId: token, config: PLANOS_CONFIG.pro };
-  return { plano: 'starter', keyId: token, config: PLANOS_CONFIG.starter };
+  // BU: chave nao e obrigatoria e prefixo nao verificado nao eleva cota.
+  const ip = request.headers.get('cf-connecting-ip') || 'anonymous';
+  return { plano: 'free', keyId: 'ip_' + ip, config: PLANOS_CONFIG.free };
 }
 
 function checkRateLimit(keyId, config) {
   const now = Date.now();
+  if (!minuteBuckets.has(keyId) && minuteBuckets.size >= 10000) {
+    for (const [k, v] of minuteBuckets) if (now >= v.resetAt) minuteBuckets.delete(k);
+    if (minuteBuckets.size >= 20000) keyId = '__overflow';
+  }
   let b = minuteBuckets.get(keyId);
   if (!b || now >= b.resetAt) {
     b = { count: 0, resetAt: now + 60000 };
     minuteBuckets.set(keyId, b);
   }
   if (b.count >= config.rpm) {
-    return { ok: false, error: 'RATE_LIMIT_EXCEEDED', message: `Limite de ${config.rpm} RPM excedido.` };
+    return { ok: false, error: 'RATE_LIMIT_EXCEEDED', message: `Limite de ${config.rpm} RPM excedido.`, retryAfterSec: Math.max(1, Math.ceil((b.resetAt - now) / 1000)), limit: config.rpm, remaining: 0, resetAt: b.resetAt };
   }
   b.count++;
-  return { ok: true, remaining: Math.max(0, config.rpm - b.count) };
+  return { ok: true, limit: config.rpm, remaining: Math.max(0, config.rpm - b.count), resetAt: b.resetAt };
 }
+
+
+// --- BU antiabuso preview helpers ---
+function __b64urlEnc(str){var b=new TextEncoder().encode(str);var bin="";for(var i=0;i<b.length;i++)bin+=String.fromCharCode(b[i]);return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function __b64urlDec(v){var t=v.replace(/-/g,"+").replace(/_/g,"/");while(t.length%4)t+="=";var bin=atob(t);var b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return new TextDecoder().decode(b);}
+function __cacheKey(url){var u=new URL(url.origin+url.pathname);var ks=[...url.searchParams.keys()].filter(function(k){return !["key","api_key","token","x-api-key"].includes(k);}).sort();for(var k of ks)u.searchParams.set(k,url.searchParams.get(k));return new Request(u.toString(),{method:"GET"});}
+function __withTimeout(p,ms,fallback){return Promise.race([Promise.resolve(p).catch(function(){return fallback;}),new Promise(function(res){setTimeout(function(){res(fallback);},ms);})]);}
+function __wrapR2(bucket){
+  if(!bucket)return bucket;
+  return {
+    get:function(key){return __withTimeout(bucket.get(key),2500,null).then(function(obj){
+      if(!obj)return null;
+      return {body:obj.body,httpMetadata:obj.httpMetadata,
+        text:function(){return __withTimeout(obj.text(),2500,"");},
+        json:function(){return __withTimeout(obj.json(),2500,null);},
+        arrayBuffer:function(){return __withTimeout(obj.arrayBuffer(),2500,new ArrayBuffer(0));}};
+    });},
+    put:function(){return Promise.reject(new Error("READ_ONLY_PUBLIC"));},
+    delete:function(){return Promise.reject(new Error("READ_ONLY_PUBLIC"));}
+  };
+}
+function __err(status,code,msg,extra){return new Response(JSON.stringify({valido:false,erro:code,mensagem:msg},null,2),{status:status,headers:Object.assign({},CORS_HEADERS,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"},extra||{})});}
+var __POST_OK=new Set(["/api/rotas/calcular","/api/rotas","/api/rotas/tracking","/api/rotas/otimizar","/api/rotas/viagem/criar","/api/rotas/gps/celular"]);
+var __HEAVY=new Set(["/api/rotas/calcular","/api/rotas","/api/rotas/tracking","/api/rotas/otimizar","/api/rotas/lojas","/api/rotas/buscar","/api/mapas/elevacao","/api/mapas/dados-locais"]);
+var __CACHEABLE=new Map([["/health",60],["/status",60],["/api/rotas/pedagios",3600],["/api/rotas/geocoding",3600]]);
 
 export default {
   async fetch(request, env, ctx) {
@@ -328,7 +348,26 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
-
+    if (env && env.ROTAS_R2) env = { ...env, ROTAS_R2: __wrapR2(env.ROTAS_R2) };
+    if (pathname === "/api/rotas/viagem/criar" && request.method !== "POST") {
+      return __err(405, "METHOD_NOT_ALLOWED", "Use POST.", { Allow: "POST, OPTIONS" });
+    }
+    if (!["GET", "HEAD"].includes(request.method) && !(request.method === "POST" && __POST_OK.has(pathname))) {
+      return __err(405, "METHOD_NOT_ALLOWED", "Metodo nao permitido nesta rota publica somente leitura.", { Allow: __POST_OK.has(pathname) ? "GET, HEAD, POST, OPTIONS" : "GET, HEAD, OPTIONS" });
+    }
+    if (url.pathname.length > 512 || url.search.length > 4096) return __err(414, "URI_TOO_LONG", "URL longa demais.");
+    for (const [k, v] of url.searchParams) {
+      const maxLen = k === "pontos" ? 4096 : k === "paradas" ? 2048 : 512;
+      if (v.length > maxLen) return __err(400, "PARAM_TOO_LONG", "Parametro " + k + " longo demais.");
+    }
+    for (const k of ["lat", "latitude"]) if (url.searchParams.has(k)) { const n = Number(url.searchParams.get(k)); if (!Number.isFinite(n) || n < -90 || n > 90) return __err(400, "LAT_INVALIDA", "lat fora de -90..90."); }
+    for (const k of ["lng", "lon", "longitude"]) if (url.searchParams.has(k)) { const n = Number(url.searchParams.get(k)); if (!Number.isFinite(n) || n < -180 || n > 180) return __err(400, "LNG_INVALIDA", "lng fora de -180..180."); }
+    if (request.method === "GET" && __CACHEABLE.has(pathname)) {
+      try {
+        const hit = await caches.default.match(__cacheKey(url));
+        if (hit) { const h = new Headers(hit.headers); h.set("X-Cache", "HIT"); h.delete("X-RateLimit-Remaining"); h.delete("X-RateLimit-Reset"); return new Response(hit.body, { status: hit.status, headers: h }); }
+      } catch (_) {}
+    }
     const isMapTileOrAsset =
       pathname === '/' ||
       pathname === '/app' ||
@@ -336,10 +375,10 @@ export default {
       pathname === '/health' ||
       pathname === '/status' ||
       pathname === '/styles.css' ||
-      pathname === '/ponte-suite.css' ||
-      pathname === '/brand/ozpro-mark.svg' ||
+      pathname === '/suite.css' ||
+      pathname === '/brand/rotas-mark.svg' ||
       pathname === '/rotas-pro.js' ||
-      pathname === '/ponte-maps-engine.js' ||
+      pathname === '/maps-engine.js' ||
       pathname === '/municipios_geo.js' ||
       pathname.startsWith('/api/mapas/hq/') ||
       pathname.startsWith('/api/mapas/terreno/') ||
@@ -349,18 +388,17 @@ export default {
       pathname === '/api/mapas/pedagios';
 
     const auth = resolverPlano(request);
-    const effectiveConfig = isMapTileOrAsset
-      ? { ...auth.config, rpm: Math.max(auth.config.rpm, 1800) }
-      : auth.config;
-    const rl = checkRateLimit(isMapTileOrAsset ? `tile_${auth.keyId}` : auth.keyId, effectiveConfig);
+    const isWrite = pathname === '/api/rotas/viagem/criar';
+    const effectiveConfig = isWrite ? { ...auth.config, rpm: 10 } : __HEAVY.has(pathname) ? { ...auth.config, rpm: 30 } : isMapTileOrAsset ? { ...auth.config, rpm: 1800 } : auth.config;
+    const rl = checkRateLimit(isWrite ? `write_${auth.keyId}` : __HEAVY.has(pathname) ? `heavy_${auth.keyId}` : isMapTileOrAsset ? `tile_${auth.keyId}` : auth.keyId, effectiveConfig);
     if (!rl.ok) {
       return new Response(JSON.stringify(rl, null, 2), {
         status: 429,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': String(rl.retryAfterSec || 60), 'X-RateLimit-Limit': String(rl.limit), 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(Math.floor(rl.resetAt / 1000)), 'X-RateLimit-Scope': 'colo' }
       });
     }
 
-    const jsonResp = (data, status = 200) => {
+    const jsonResp = (data, status = 200, cacheSecs = 0) => {
       const payload = {
         ...data,
         telemetria: {
@@ -371,33 +409,64 @@ export default {
           timestamp: new Date().toISOString()
         }
       };
-      return new Response(JSON.stringify(payload, null, 2), {
+      const cacheable = cacheSecs > 0 && request.method === "GET" && status === 200;
+      const resp = new Response(JSON.stringify(payload, null, 2), {
         status,
         headers: {
           ...CORS_HEADERS,
           'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=30'
+          'Cache-Control': cacheable ? `public, max-age=${cacheSecs}, s-maxage=${cacheSecs}` : 'no-store',
+          'X-RateLimit-Limit': String(rl.limit),
+          'X-RateLimit-Remaining': String(rl.remaining),
+          'X-RateLimit-Reset': String(Math.floor(rl.resetAt / 1000)),
+          'X-RateLimit-Scope': 'colo',
+          ...(cacheable ? { 'X-Cache': 'MISS' } : {})
         }
       });
+      if (cacheable) { try { ctx.waitUntil(caches.default.put(__cacheKey(url), resp.clone())); } catch (_) {} }
+      return resp;
     };
 
+    if (request.method === "POST") {
+      const cl = Number(request.headers.get("content-length") || 0);
+      if (cl > 16384) return __err(413, "BODY_TOO_LARGE", "Corpo maximo 16 KB.");
+      const raw = await request.text();
+      if (raw.length > 16384) return __err(413, "BODY_TOO_LARGE", "Corpo maximo 16 KB.");
+      if (raw.trim()) {
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch (_) { return __err(400, "JSON_INVALIDO", "Corpo deve ser JSON valido."); }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return __err(400, "JSON_INVALIDO", "Corpo deve ser objeto JSON.");
+        for (const k of ["origem", "destino", "modal", "placa", "motorista", "tema"]) {
+          if (parsed[k] !== undefined && (typeof parsed[k] !== "string" || parsed[k].length > 160)) return __err(400, "CAMPO_INVALIDO", "Campo " + k + " deve ser texto curto.");
+        }
+        if (parsed.paradas !== undefined && (!Array.isArray(parsed.paradas) || parsed.paradas.length > 25 || parsed.paradas.some((p) => typeof p !== "string" || p.length > 160))) {
+          return __err(400, "PARADAS_INVALIDAS", "paradas: maximo 25 textos curtos.");
+        }
+        for (const k of ["lat", "latitude", "lng", "longitude", "velocidade", "limiteKmh", "progresso", "eixos", "duracaoSegundos"]) {
+          if (parsed[k] !== undefined && !Number.isFinite(Number(parsed[k]))) return __err(400, "CAMPO_INVALIDO", "Campo " + k + " deve ser numerico.");
+        }
+        if (parsed.lat !== undefined && (Number(parsed.lat) < -90 || Number(parsed.lat) > 90)) return __err(400, "LAT_INVALIDA", "lat fora de -90..90.");
+        if (parsed.lng !== undefined && (Number(parsed.lng) < -180 || Number(parsed.lng) > 180)) return __err(400, "LNG_INVALIDA", "lng fora de -180..180.");
+      }
+      request = new Request(request.url, { method: "POST", headers: request.headers, body: raw || undefined });
+    }
     // ── ASSETS ESTÁTICOS E CONSOLE OFICIAL ──
-    if (pathname === '/styles.css' || pathname === '/ponte-suite.css') {
+    if (pathname === '/styles.css' || pathname === '/suite.css') {
       return new Response(STYLES_CSS, {
         headers: { ...CORS_HEADERS, 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=120' }
       });
     }
-    if (pathname === '/brand/ozpro-mark.svg') {
-      return new Response(OZPRO_MARK_SVG, {
+    if (pathname === '/brand/rotas-mark.svg') {
+      return new Response(ROTAS_MARK_SVG, {
         headers: { ...CORS_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }
       });
     }
     if (pathname === '/rotas-pro.js') {
       return new Response(CLIENT_JS, {
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/javascript; charset=utf-8' }
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }
       });
     }
-    if (pathname === '/ponte-maps-engine.js') {
+    if (pathname === '/maps-engine.js') {
       return new Response(MAPS_ENGINE_JS, {
         headers: { ...CORS_HEADERS, 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }
       });
@@ -413,12 +482,16 @@ export default {
       const cleanPath = pathname.replace('/api/mapas/tiles/', '').replace('.json', '');
       const parts = cleanPath.split('/');
       if (parts.length === 3) {
+      const __tz = Number(parts[0]), __tx = Number(parts[1]), __ty = Number(parts[2]);
+      if (parts.length === 3 && (!Number.isInteger(__tz) || __tz < 0 || __tz > 16 || !Number.isInteger(__tx) || !Number.isInteger(__ty) || __tx < 0 || __ty < 0 || __tx >= 2 ** __tz || __ty >= 2 ** __tz)) {
+        return __err(400, "TILE_INVALIDO", "z 0..16 e x,y dentro de 2^z.");
+      }
         const [z, x, y] = parts;
         const r2Key = `tiles/${z}/${x}/${y}.json`;
 
         // 1. Checa Cache API do PoP Cloudflare (0 leituras R2)
         const cache = caches.default;
-        const cachedResp = await cache.match(request);
+        const cachedResp = await cache.match(__cacheKey(url));
         if (cachedResp) return cachedResp;
 
         // 2. Checa Bucket R2 Soberano (rotas-mapas-r2)
@@ -432,25 +505,27 @@ export default {
                 ...CORS_HEADERS,
                 'Content-Type': 'application/json; charset=utf-8',
                 'Cache-Control': 'public, max-age=604800, s-maxage=2592000',
-                'X-Ponte-Tile-Source': 'R2-Sovereign-Cache'
+                'X-Rotas-Tile-Source': 'R2-Sovereign-Cache'
               }
             });
-            ctx.waitUntil(cache.put(request, resp.clone()));
+            ctx.waitUntil(cache.put(__cacheKey(url), resp.clone()));
             return resp;
           }
         }
 
         // 3. Fallback Sintético Local Determinístico (Zero chamadas externas!)
         const synthTile = gerarTileSinteticoLocal(z, x, y);
-        return new Response(JSON.stringify(synthTile), {
+        const synthResp = new Response(JSON.stringify(synthTile), {
           status: 200,
           headers: {
             ...CORS_HEADERS,
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'public, max-age=86400',
-            'X-Ponte-Tile-Source': 'Local-Deterministic-Fallback'
+            'Cache-Control': 'public, max-age=300, s-maxage=300',
+            'X-Rotas-Tile-Source': 'Local-Deterministic-Fallback'
           }
         });
+        ctx.waitUntil(cache.put(__cacheKey(url), synthResp.clone()));
+        return synthResp;
       }
     }
 
@@ -470,10 +545,10 @@ export default {
 
     if (pathname.startsWith('/api/mapas/hq/') && pathname.endsWith('.json')) {
       const parts = pathname.replace('/api/mapas/hq/', '').replace('.json', '').split('/').map((n) => parseInt(n, 10));
-      if (parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0)) {
+      if (parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0) && parts[0] <= 16 && parts[1] < 2 ** parts[0] && parts[2] < 2 ** parts[0]) {
         const [z, x, y] = parts;
         const cache = caches.default;
-        const hit = await cache.match(request);
+        const hit = await cache.match(__cacheKey(url));
         if (hit) return hit;
         if (env && env.ROTAS_R2) {
           const obj = await env.ROTAS_R2.get(`hq/${z}/${x}/${y}.json`);
@@ -485,21 +560,21 @@ export default {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Content-Encoding': 'gzip',
                 'Cache-Control': 'public, max-age=604800, s-maxage=2592000',
-                'X-Ponte-Tile-Source': 'R2-HQ-v2'
+                'X-Rotas-Tile-Source': 'R2-HQ-v2'
               }
             });
-            ctx.waitUntil(cache.put(request, resp.clone()));
+            ctx.waitUntil(cache.put(__cacheKey(url), resp.clone()));
             return resp;
           }
         }
-        return new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'Cache-Control': 'public, max-age=3600' } });
+        return new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'Cache-Control': 'public, max-age=60' } });
       }
     }
 
     // ── TOPOGRAFIA: GRADE DE ELEVAÇÃO 128x128 Int16 (R2, imutável → cache longo) ──
     if (pathname.startsWith('/api/mapas/terreno/') && pathname.endsWith('.bin')) {
       const parts = pathname.replace('/api/mapas/terreno/', '').replace('.bin', '').split('/').map((n) => parseInt(n, 10));
-      if (parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0)) {
+      if (parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0) && parts[0] <= 16 && parts[1] < 2 ** parts[0] && parts[2] < 2 ** parts[0]) {
         const [z, x, y] = parts;
         const binHeaders = {
           ...CORS_HEADERS,
@@ -507,7 +582,7 @@ export default {
           'Cache-Control': 'public, max-age=2592000, immutable'
         };
         const cache = caches.default;
-        const hit = await cache.match(request);
+        const hit = await cache.match(__cacheKey(url));
         if (hit) return hit;
         if (env && env.ROTAS_R2) {
           const obj = await env.ROTAS_R2.get(`terrain/${z}/${x}/${y}.bin`);
@@ -516,13 +591,13 @@ export default {
             const resp = new Response(obj.body, {
               status: 200,
               encodeBody: 'manual',
-              headers: { ...binHeaders, 'Content-Encoding': 'gzip', 'X-Ponte-Terrain': 'R2' }
+              headers: { ...binHeaders, 'Content-Encoding': 'gzip', 'X-Rotas-Terrain': 'R2' }
             });
-            ctx.waitUntil(cache.put(request, resp.clone()));
+            ctx.waitUntil(cache.put(__cacheKey(url), resp.clone()));
             return resp;
           }
         }
-        return new Response(null, { status: 204, headers: { ...binHeaders, 'Cache-Control': 'public, max-age=86400' } });
+        return new Response(null, { status: 204, headers: { ...binHeaders, 'Cache-Control': 'public, max-age=60' } });
       }
     }
 
@@ -569,9 +644,9 @@ export default {
     // ── SINALIZAÇÃO VIÁRIA POR CÉLULA z12: SEMÁFOROS, RADARES, LOMBADAS E LIMITES DE VELOCIDADE ──
     if (pathname.startsWith('/api/mapas/sinalizacao/') && pathname.endsWith('.json')) {
       const parts = pathname.replace('/api/mapas/sinalizacao/', '').replace('.json', '').split('/').map((n) => parseInt(n, 10));
-      if (parts.length === 2 && parts.every((n) => Number.isFinite(n) && n >= 0)) {
+      if (parts.length === 2 && parts.every((n) => Number.isFinite(n) && n >= 0 && n < 4096)) {
         const cache = caches.default;
-        const hit = await cache.match(request);
+        const hit = await cache.match(__cacheKey(url));
         if (hit) return hit;
         const data = await lerShardSinal(env, parts[0], parts[1]);
         const resp = new Response(JSON.stringify(data), {
@@ -579,10 +654,10 @@ export default {
             ...CORS_HEADERS,
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'public, max-age=604800',
-            'X-Ponte-Shard-Zoom': String(SINAL_SHARD_Z)
+            'X-Rotas-Shard-Zoom': String(SINAL_SHARD_Z)
           }
         });
-        ctx.waitUntil(cache.put(request, resp.clone()));
+        ctx.waitUntil(cache.put(__cacheKey(url), resp.clone()));
         return resp;
       }
     }
@@ -694,7 +769,7 @@ export default {
         try {
           const idxObj = await env.ROTAS_R2.get('geo/places-index.json');
           if (idxObj) {
-            const allPlaces = await idxObj.json();
+            const allPlaces = (await idxObj.json()) || [];
             for (const item of allPlaces) {
               const normN = item.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
               if (normN.includes(q)) {
@@ -734,7 +809,7 @@ export default {
       const raioKm = Math.min(20, Math.max(0.2, parseFloat(url.searchParams.get('raioKm') || '2.5')));
       const categoria = (url.searchParams.get('categoria') || 'todas').toLowerCase().trim();
       const q = (url.searchParams.get('q') || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const limite = Math.min(300, Math.max(1, parseInt(url.searchParams.get('limite') || '150', 10)));
+      const limite = Math.min(300, Math.max(1, parseInt(url.searchParams.get('limite') || '150', 10) || 150));
 
       // 1. Calcula células z12 que cobrem o ponto + vizinhança imediata (máx 4 shards)
       const centerT = deg2num(lat, lng, 12);
@@ -876,7 +951,7 @@ export default {
     // ── CAMADAS NACIONAIS DO BRASIL (IBGE UFs + RIOS + RODOVIAS + MANCHAS URBANAS DO R2) ──
     if (pathname === '/api/mapas/camadas/brasil.json') {
       const cache = caches.default;
-      const cached = await cache.match(request);
+      const cached = await cache.match(__cacheKey(url));
       if (cached) return cached;
 
       let ufs = [], roads = [], rivers = [], urban = [];
@@ -887,10 +962,10 @@ export default {
           env.ROTAS_R2.get('geo/br-rivers.json'),
           env.ROTAS_R2.get('geo/br-urban.json')
         ]);
-        if (oUfs) ufs = await oUfs.json();
-        if (oRoads) roads = await oRoads.json();
-        if (oRivers) rivers = await oRivers.json();
-        if (oUrban) urban = await oUrban.json();
+        if (oUfs) ufs = (await oUfs.json()) || [];
+        if (oRoads) roads = (await oRoads.json()) || [];
+        if (oRivers) rivers = (await oRivers.json()) || [];
+        if (oUrban) urban = (await oUrban.json()) || [];
       }
 
       const payload = JSON.stringify({ ufs, roads, rivers, urban, cidades: CAPITAIS_E_POLOS_BR });
@@ -902,7 +977,7 @@ export default {
           'Cache-Control': 'public, max-age=604800, s-maxage=2592000'
         }
       });
-      ctx.waitUntil(cache.put(request, resp.clone()));
+      ctx.waitUntil(cache.put(__cacheKey(url), resp.clone()));
       return resp;
     }
 
@@ -910,10 +985,10 @@ export default {
     if (pathname === '/embed') {
       const orig = url.searchParams.get('origem') || '01310-100';
       const dest = url.searchParams.get('destino') || '04538-133';
-      const tema = url.searchParams.get('tema') || 'dark';
-      const embedHtml = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>Ponte Maps Embed</title><style>html,body,#map-wrap{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0b1120;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}</style></head><body><div id="map-wrap"><canvas id="ponte-canvas"></canvas></div><script type="module">import { PonteMapEngine } from '/ponte-maps-engine.js'; const engine = new PonteMapEngine(document.getElementById('ponte-canvas'), { theme: '${tema}', zoom: 13.5 }); fetch('/api/rotas/calcular?origem=${encodeURIComponent(orig)}&destino=${encodeURIComponent(dest)}').then(r=>r.json()).then(d=>{ if(d.valido) engine.setRoute(d, true); });</script></body></html>`;
+      const tema = url.searchParams.get('tema') === 'light' ? 'light' : 'dark';
+      const embedHtml = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>Rotas Maps Embed</title><style>html,body,#map-wrap{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0b1120;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}</style></head><body><div id="map-wrap"><canvas id="rotas-canvas"></canvas></div><script type="module">import { RotasMapEngine } from '/maps-engine.js'; const engine = new RotasMapEngine(document.getElementById('rotas-canvas'), { theme: '${tema}', zoom: 13.5 }); fetch('/api/rotas/calcular?origem=${encodeURIComponent(orig)}&destino=${encodeURIComponent(dest)}').then(r=>r.json()).then(d=>{ if(d.valido) engine.setRoute(d, true); });</script></body></html>`;
       return new Response(embedHtml, {
-        headers: { ...CORS_HEADERS, 'Content-Type': 'text/html; charset=utf-8' }
+        headers: { ...CORS_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'ALLOWALL', 'Content-Security-Policy': 'frame-ancestors *' }
       });
     }
 
@@ -927,11 +1002,13 @@ export default {
     if (pathname === '/health' || pathname === '/status') {
       return jsonResp({
         ok: true,
-        servico: 'Rotas & Mapas Pro API Anycast',
+        servico: 'Rotas & Mapas Pro API',
         versao: '1.0.0',
         coberturaMunicipiosIbge: 5570,
-        pracasPedagioMonitoradas: PRACAS_PEDAGIO_BRASIL.length
-      });
+        pracasPedagioMonitoradas: PRACAS_PEDAGIO_BRASIL.length,
+        fonteDados: "tiles e malha viaria em R2 proprio derivados de OpenStreetMap (credito na landing), municipios IBGE/DNE embutidos (5571 registros em /municipios_geo.js, conferido em 2026-12-15) e catalogo embutido de pedagios (16 pracas, tarifas fixas sem data declarada; nao e consulta ANTT/concessionaria em tempo real); precos de combustivel por tabela fixa sem data declarada (estimativa); tracking e simulacao (posicao simulada, nao e GPS real); integracoes somente com APIs proprias (ceps, cnpj, placas, pixvalidator)",
+        fonteExternaTempoReal: "nenhuma: sem OSRM, Google Maps ou Mapbox em tempo de execucao"
+      }, 200, 60);
     }
 
     // ── 1. ROTA: CALCULAR ROTA COMPLETA (URBANA / RODOVIÁRIA / PEDÁGIOS / COMBUSTÍVEL / PIX) ──
@@ -949,6 +1026,8 @@ export default {
           params = { ...params, ...body };
         } catch (_) {}
       }
+      params.origem = __paraEntradaRota(await resolverLocalAsync(params.origem), params.origem);
+      params.destino = __paraEntradaRota(await resolverLocalAsync(params.destino), params.destino);
       const res = calcularRotaCompleta(params);
       await enriquecerRotaComAStar(res, env);
       await enriquecerRotaComSinalizacao(res, env);
@@ -971,6 +1050,8 @@ export default {
           params = { ...params, ...body };
         } catch (_) {}
       }
+      params.origem = __paraEntradaRota(await resolverLocalAsync(params.origem), params.origem);
+      params.destino = __paraEntradaRota(await resolverLocalAsync(params.destino), params.destino);
       const res = calcularTrackingViagemAoVivo(params);
       if (res.valido && res.rotaBase) {
         await enriquecerRotaComAStar(res.rotaBase, env);
@@ -995,7 +1076,7 @@ export default {
         headers: {
           ...CORS_HEADERS,
           'Content-Type': 'image/svg+xml; charset=utf-8',
-          'Cache-Control': 'public, max-age=30'
+          'Cache-Control': 'no-store'
         }
       });
     }
@@ -1018,7 +1099,12 @@ export default {
         } catch (_) {}
       }
 
-      const res = otimizarRotaMultiParadas({ origem, paradas, retornarOrigem, modal });
+      if (paradas.length > 25 || paradas.some((p) => typeof p !== "string" || p.length > 160)) {
+      return jsonResp({ valido: false, erro: "PARADAS_INVALIDAS", mensagem: "Maximo 25 paradas." }, 400);
+    }
+    origem = __paraEntradaRota(await resolverLocalAsync(origem), origem);
+    paradas = await Promise.all(paradas.map(async (p) => __paraEntradaRota(await resolverLocalAsync(p), p)));
+    const res = otimizarRotaMultiParadas({ origem, paradas, retornarOrigem, modal });
       return jsonResp(res, res.valido ? 200 : 400);
     }
 
@@ -1036,7 +1122,7 @@ export default {
           let bestD = 3.0; // máx 3 km
           const cepObj = await env.ROTAS_R2.get(`cep/12/${t.x}/${t.y}.json`);
           if (cepObj) {
-            const pts = await cepObj.json();
+            const pts = (await cepObj.json()) || [];
             for (const p of pts) {
               const d = calcularDistanciaHaversineKm(nLat, nLng, p[0], p[1]);
               if (d < bestD) { bestD = d; best = { cep: p[2], street: p[3], suburb: p[4], d }; }
@@ -1045,7 +1131,7 @@ export default {
           if (!best) {
             const stObj = await env.ROTAS_R2.get(`stores/12/${t.x}/${t.y}.json`);
             if (stObj) {
-              const sts = await stObj.json();
+              const sts = (await stObj.json()) || [];
               for (const s of sts) {
                 if (!s.cep) continue;
                 const d = calcularDistanciaHaversineKm(nLat, nLng, s.lat, s.lng);
@@ -1072,8 +1158,8 @@ export default {
 
     if (pathname === '/api/rotas/geocoding') {
       const q = url.searchParams.get('q') || url.searchParams.get('local') || '01310-100';
-      const res = geocodificarLocal(q);
-      return jsonResp(res, res.valido ? 200 : 400);
+      const res = await resolverLocalAsync(q);
+      return jsonResp(res, res.valido ? 200 : 400, res.valido ? 3600 : 0);
     }
 
     // ── 6. ROTA: CRIAR E CONSULTAR SESSÃO DE VIAGEM AO VIVO (INTERPOLAÇÃO POR TIMESTAMP) ──
@@ -1086,20 +1172,18 @@ export default {
       const destino = body.destino || url.searchParams.get('destino') || '04538-133';
       const modal = body.modal || url.searchParams.get('modal') || 'moto';
       const placa = body.placa || url.searchParams.get('placa') || 'BRA2E19';
-      const duracaoSegundos = parseInt(body.duracaoSegundos || url.searchParams.get('duracaoSegundos') || '300', 10);
+      const duracaoSegundos = Math.min(86400, Math.max(30, parseInt(body.duracaoSegundos || '300', 10) || 300));
 
-      const id = `trp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const tripObj = {
-        id,
-        origem,
-        destino,
-        modal,
-        placa,
+        origem: String(origem).slice(0, 160),
+        destino: String(destino).slice(0, 160),
+        modal: String(modal).slice(0, 32),
+        placa: String(placa).slice(0, 16),
         createdAt: Date.now(),
-        duracaoMs: Math.max(30, duracaoSegundos) * 1000
+        duracaoMs: duracaoSegundos * 1000
       };
-      activeTripsStore.set(id, tripObj);
-      await gravarViagemR2(env, id, tripObj);
+      // BU: stateless, publico somente leitura - nada e gravado no R2.
+      const id = "trp2_" + __b64urlEnc(JSON.stringify(tripObj));
 
       const trackingInicial = calcularTrackingViagemAoVivo({ origem, destino, modal, placa, progresso: 0, viagemId: id });
       return jsonResp({
@@ -1115,30 +1199,28 @@ export default {
       const partes = pathname.replace('/api/rotas/viagem/', '').split('/');
       const id = partes[0];
       const isSvg = partes[1] === 'mapa.svg';
-      const trip = activeTripsStore.get(id);
-
-      if (!trip && env) {
-        const tripR2 = await lerViagemR2(env, id);
-        if (tripR2) {
-          activeTripsStore.set(id, tripR2);
-        }
+      if (partes.length > 2 || (partes.length === 2 && !isSvg)) return jsonResp({ valido: false, erro: 'ROTA_NAO_ENCONTRADA' }, 404);
+      let trip = null;
+      if (id.startsWith('trp2_') && id.length <= 1024) {
+        try {
+          const d = JSON.parse(__b64urlDec(id.slice(5)));
+          if (d && typeof d.origem === 'string' && typeof d.destino === 'string' && Number.isFinite(d.createdAt) && Number.isFinite(d.duracaoMs)) {
+            trip = { origem: d.origem.slice(0, 160), destino: d.destino.slice(0, 160), modal: String(d.modal || 'moto').slice(0, 32), placa: String(d.placa || '').slice(0, 16), createdAt: d.createdAt, duracaoMs: Math.min(86400000, Math.max(30000, d.duracaoMs)) };
+          }
+        } catch (_) {}
+      } else if (/^trp_[a-z0-9_]{4,64}$/.test(id) && env) {
+        trip = await lerViagemR2(env, id);
       }
-
-      let prog = 50;
-      let params = { origem: '01310-100', destino: '04538-133', modal: 'moto', placa: 'BRA2E19', viagemId: id };
-      if (trip) {
-        const elapsed = Date.now() - trip.createdAt;
-        prog = Math.min(100, Math.round((elapsed / trip.duracaoMs) * 100));
-        params = { ...trip, progresso: prog, viagemId: id };
-      } else {
-        params.progresso = prog;
-      }
+      if (!trip) return jsonResp({ valido: false, erro: 'VIAGEM_NAO_ENCONTRADA' }, 404);
+      const elapsed = Date.now() - trip.createdAt;
+      const prog = Math.min(100, Math.max(0, Math.round((elapsed / trip.duracaoMs) * 100)));
+      const params = { ...trip, progresso: prog, viagemId: id };
 
       if (isSvg) {
         const svg = renderizarMapaRotaSvg(params);
         return new Response(svg, {
           status: 200,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8' }
+          headers: { ...CORS_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       }
       return jsonResp(calcularTrackingViagemAoVivo(params));
@@ -1222,7 +1304,7 @@ export default {
     if (pathname === '/api/rotas/pedagios') {
       const uf = (url.searchParams.get('uf') || '').toUpperCase().trim();
       const lista = uf ? PRACAS_PEDAGIO_BRASIL.filter((p) => p.uf === uf) : PRACAS_PEDAGIO_BRASIL;
-      return jsonResp({ valido: true, total: lista.length, pracas: lista });
+      return jsonResp({ valido: true, total: lista.length, pracas: lista }, 200, 3600);
     }
 
     return jsonResp({

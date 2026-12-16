@@ -1,15 +1,15 @@
 /**
  * rotas-pro.js
- * Motor Soberano de Mapas, Rotas, Geocodificação, Tracking Ao Vivo (Uber/iFood),
+ * Mapas, Rotas, Geocodificação e Tracking Simulado (base OpenStreetMap),
  * Logística Rodoviária ANTT com Praças de Pedágio, Otimizador Multi-Paradas (TSP)
  * e Renderizador Vetorial SVG Nativo.
  *
- * 100% Independente de Terceiros (Zero Google Maps, Zero Mapbox, Zero OSRM externo).
+ * Sem Google Maps, Mapbox ou OSRM em tempo de execucao; tiles em R2 proprio derivados de OpenStreetMap.
  * Integrado nativamente com:
- * - CEPs Pro & Municípios Pro (5.570 cidades IBGE + faixas DNE Correios)
+ * - CEPs Pro & Municípios Pro (base de municípios IBGE embutida + faixas DNE)
  * - Placas Pro (Consumo Inmetro PBEV, Categoria e Rodízio SP CET)
- * - Cotações Pro ANP (Preços reais de Gasolina, Etanol, Diesel S10 e GNV por UF)
- * - PixValidator Pro (EMV BR Code oficial com CRC16-CCITT e QR Code SVG)
+ * - Tabela fixa de preços de combustível por UF (sem data declarada; estimativa, confira o preço vigente)
+ * - PixValidator Pro (EMV BR Code com CRC16-CCITT e QR Code SVG)
  *
  * @author clepta2 <clepta2@gmail.com>
  * @license MIT
@@ -94,7 +94,7 @@ export const ALIASES_LOCAIS = {
   'esplanada brasilia': POLOS_URBANOS_BRASIL['70040010']
 };
 
-// ─── 2. TABELA DE PREÇOS MÉDIOS ANP DE COMBUSTÍVEIS NA BOMBA POR UF (R$/L) ───
+// ─── 2. TABELA FIXA DE PREÇOS DE COMBUSTÍVEL POR UF (R$/L) - SEM DATA DECLARADA, ESTIMATIVA ───
 export const PRECOS_COMBUSTIVEL_ANP_UF = {
   SP: { gasolina: 5.89, etanol: 3.79, dieselS10: 5.98, gnv: 4.65 },
   RJ: { gasolina: 6.12, etanol: 4.35, dieselS10: 6.15, gnv: 4.59 },
@@ -110,7 +110,7 @@ export const PRECOS_COMBUSTIVEL_ANP_UF = {
   DEFAULT: { gasolina: 6.05, etanol: 4.15, dieselS10: 6.08, gnv: 4.79 }
 };
 
-// ─── 3. PRAÇAS DE PEDÁGIO REAIS NAS PRINCIPAIS RODOVIAS BRASILEIRAS ───
+// ─── 3. CATALOGO EMBUTIDO DE PRACAS DE PEDAGIO (16 PRACAS, TARIFAS FIXAS SEM DATA DECLARADA) ───
 export const PRACAS_PEDAGIO_BRASIL = [
   // Via Dutra (BR-116 SP <-> RJ)
   { id: 'dutra_aruja', nome: 'Pedágio Arujá (BR-116 / Via Dutra km 204)', rodovia: 'BR-116 (Via Dutra)', lat: -23.4050, lng: -46.3320, uf: 'SP', tarifaCarro: 15.20, tarifaMoto: 7.60, tarifaEixoCaminhao: 15.20 },
@@ -557,6 +557,180 @@ export function geocodificarLocal(entrada) {
   };
 }
 
+export function __esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+
+// __rotasGeocodRuaCep20261215: rua livre via API propria de CEP (ceps-pro), sem chave/terceiros.
+const __CEP_PRO_BASE = "https://ceps-pro-api.vicknovais03.workers.dev";
+const __UFS_BR = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+function __pareceRuaLivre(raw) {
+  return /\b(rua|r\.|avenida|av\.?|travessa|alameda|estrada|rodovia|praca|beco|largo|via)\b/.test(normalizarTextoSemAcento(raw));
+}
+async function __fetchJsonTimeout(url, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms || 8000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "rotas-pro-api (api propria)", "Accept": "application/json" } });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (_) { return null; } finally { clearTimeout(t); }
+}
+function __parseEnderecoLivre(rawOriginal) {
+  const raw = String(rawOriginal || "").trim().slice(0, 200);
+  const norm = normalizarTextoSemAcento(raw).replace(/[.;]/g, " ").replace(/\s+/g, " ").trim();
+  const cepMatch = norm.match(/\b(\d{5})-?(\d{3})\b/);
+  let resto = norm.replace(/\b\d{5}-?\d{3}\b/g, " ").replace(/\s+/g, " ").trim();
+  let uf = null;
+  const ufMatch = resto.match(/(?:^|[\s,\/-])([a-z]{2})$/);
+  if (ufMatch && __UFS_BR.includes(ufMatch[1].toUpperCase())) {
+    uf = ufMatch[1].toUpperCase();
+    resto = resto.slice(0, resto.length - ufMatch[0].length).replace(/[\s,\/-]+$/, "").trim();
+  }
+  // Cidade: maior nome de municipio (da UF, se houver) que fecha o texto.
+  let cidade = null, cidadeChave = null;
+  const limpo = resto.replace(/,/g, " ").replace(/\s+/g, " ").trim();
+  for (const chave of Object.keys(GEO_MUNICIPIOS_NOME)) {
+    const [cid, cidUf] = chave.split("_");
+    if (uf && cidUf.toUpperCase() !== uf) continue;
+    if (limpo === cid || limpo.endsWith(" " + cid)) {
+      if (!cidade || cid.length > cidade.length) { cidade = cid; cidadeChave = chave; }
+    }
+  }
+  if (!cidade) return null;
+  if (!uf) {
+    // Sem UF: so aceita se o nome da cidade for unico no pais.
+    const ufs = Object.keys(GEO_MUNICIPIOS_NOME).filter((k) => k.split("_")[0] === cidade);
+    if (ufs.length !== 1) return null;
+    uf = ufs[0].split("_")[1].toUpperCase();
+  }
+  let antes = limpo.slice(0, limpo.length - cidade.length).replace(/[\s,\/-]+$/, "").trim();
+  // Logradouro: tipo + nome ate o numero (ou virgula); resto vira bairro.
+  const m = antes.match(/\b(rua|avenida|av|travessa|alameda|estrada|rodovia|praca|beco|largo|via)\b\s+(.+)$/);
+  if (!m) return null;
+  const tipo = m[1] === "av" ? "avenida" : m[1];
+  const depoisTipo = m[2].replace(/,/g, " ").replace(/\s+/g, " ").trim();
+  const tokens = depoisTipo.split(" ");
+  let nomeTokens = [], numero = null, bairroTokens = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (/^\d{1,6}[a-z]?$/.test(tokens[i]) && nomeTokens.length) {
+      numero = tokens[i];
+      bairroTokens = tokens.slice(i + 1);
+      break;
+    }
+    nomeTokens.push(tokens[i]);
+  }
+  if (!nomeTokens.length) return null;
+  // Sem numero, bairro pode vir apos virgula no texto original.
+  if (!numero && raw.includes(",")) {
+    const partes = normalizarTextoSemAcento(raw).split(",").map((p) => p.trim()).filter(Boolean);
+    if (partes.length >= 3) bairroTokens = partes[1].split(" ");
+  }
+  return {
+    logradouro: (tipo + " " + nomeTokens.join(" ")).trim(),
+    numero,
+    bairro: bairroTokens.join(" ").replace(/^[\s,\/-]+/, "").replace(/\b(brasil|cep)\b/g, "").trim(),
+    cidade, uf,
+    cepInformado: cepMatch ? cepMatch[1] + "-" + cepMatch[2] : null
+  };
+}
+export async function geocodificarRuaLivreViaCep(rawOriginal) {
+  const p = __parseEnderecoLivre(rawOriginal);
+  if (!p) return null;
+  const __cacheRua = typeof caches !== "undefined" && caches.default ? caches.default : null;
+  const __chaveRua = "https://rotas-cache.local/geocod-rua?q=" + encodeURIComponent(normalizarTextoSemAcento(rawOriginal));
+  if (__cacheRua) {
+    try { const hit = await __cacheRua.match(__chaveRua); if (hit) return await hit.json(); } catch (_) {}
+  }
+  const faixaCidade = (typeof FAIXAS_CEP_INTERIOR !== "undefined" ? FAIXAS_CEP_INTERIOR : []).find((f) => f.chave === p.cidade + "_" + p.uf.toLowerCase())
+    || (typeof CAPITAIS_POR_UF !== "undefined" && CAPITAIS_POR_UF[p.uf] && normalizarTextoSemAcento(CAPITAIS_POR_UF[p.uf].cidade) === p.cidade ? CAPITAIS_POR_UF[p.uf] : null);
+  let dicaPrefixos = "";
+  if (faixaCidade) {
+    const lista = [];
+    for (let px = Math.floor(faixaCidade.min / 1e5); px <= Math.floor(faixaCidade.max / 1e5) && lista.length < 60; px++) lista.push(String(px).padStart(3, "0"));
+    dicaPrefixos = "&prefixos=" + lista.join(",");
+  }
+  // Sem numero, o bairro pode vir colado no nome: tenta encurtar o
+  // logradouro e trata o resto como bairro (ex.: Av Mario Daige Jardim...).
+  const tokensRua = p.logradouro.split(" ");
+  let resultados = [];
+  for (let corte = 0; corte <= 3 && tokensRua.length - corte >= 2; corte++) {
+    const ruaTentativa = tokensRua.slice(0, tokensRua.length - corte).join(" ");
+    if (corte > 0 && !p.bairro) p.bairro = tokensRua.slice(tokensRua.length - corte).join(" ");
+    const url = __CEP_PRO_BASE + "/api/cep/busca?uf=" + encodeURIComponent(p.uf)
+      + "&cidade=" + encodeURIComponent(p.cidade)
+      + "&logradouro=" + encodeURIComponent(ruaTentativa) + dicaPrefixos;
+    let j = await __fetchJsonTimeout(url, 9000);
+    for (const espera of [600, 1500]) {
+      if (j && Array.isArray(j.resultados) && j.resultados.length) break;
+      await new Promise((r) => setTimeout(r, espera));
+      j = await __fetchJsonTimeout(url, 9000);
+    }
+    resultados = j && Array.isArray(j.resultados) ? j.resultados : [];
+    if (resultados.length) { p.logradouro = ruaTentativa; break; }
+    if (p.numero) break;
+  }
+  if (!resultados.length) return null;
+  const ruaN = normalizarTextoSemAcento(p.logradouro);
+  const bairroN = normalizarTextoSemAcento(p.bairro);
+  const pontuar = (r) => {
+    let pts = 0;
+    const lr = normalizarTextoSemAcento(r.logradouro || "");
+    const br = normalizarTextoSemAcento(r.bairro || "");
+    if (lr === ruaN) pts += 50; else if (lr.includes(ruaN) || ruaN.includes(lr)) pts += 25;
+    if (bairroN && br) {
+      if (br === bairroN) pts += 60;
+      else if (br.includes(bairroN) || bairroN.includes(br)) pts += 45;
+      else {
+        const comuns = bairroN.split(" ").filter((t) => t.length > 2 && br.split(" ").includes(t)).length;
+        pts += comuns * 12;
+      }
+    }
+    if (p.cepInformado && r.cep === p.cepInformado) pts += 80;
+    return pts;
+  };
+  const ordenados = resultados.map((r) => ({ r, pts: pontuar(r) })).sort((a, b) => b.pts - a.pts);
+  const melhor = ordenados[0].r;
+  const base = geocodificarLocal(melhor.cep);
+  if (!base || !base.valido) return null;
+  const logradouroFmt = String(melhor.logradouro || p.logradouro).replace(/\b\w/g, (c) => c.toUpperCase());
+  const resultadoRua = {
+    valido: true,
+    tipoResolvido: "rua_livre_via_cep_propria",
+    precisao: "logradouro_bairro_setor_postal_estimado",
+    lat: base.lat, lng: base.lng,
+    rotulo: logradouroFmt + (p.numero ? ", " + p.numero : "") + " — " + (melhor.bairro || "") + ", " + (melhor.cidade || p.cidade) + "/" + (melhor.uf || p.uf) + " (" + melhor.cep + ")",
+    logradouro: logradouroFmt,
+    numero: p.numero,
+    bairro: melhor.bairro || p.bairro || "",
+    cidade: melhor.cidade || p.cidade,
+    uf: melhor.uf || p.uf,
+    cep: melhor.cep,
+    codigoIbge: melhor.ibge || base.codigoIbge,
+    fonte: "ceps-pro-api (base propria CNEFE/DNE) + setor postal rotas-pro",
+    candidatos: ordenados.slice(0, 5).map(({ r, pts }) => ({ cep: r.cep, logradouro: r.logradouro, bairro: r.bairro, cidade: r.cidade, uf: r.uf, pontos: pts }))
+  };
+  if (__cacheRua) {
+    try { await __cacheRua.put(__chaveRua, new Response(JSON.stringify(resultadoRua), { headers: { "Content-Type": "application/json", "Cache-Control": "public, s-maxage=86400" } })); } catch (_) {}
+  }
+  return resultadoRua;
+}
+export async function resolverLocalAsync(entrada) {
+  if (typeof entrada === "string" && __pareceRuaLivre(entrada)) {
+    const viaRua = await geocodificarRuaLivreViaCep(entrada);
+    if (viaRua) return viaRua;
+  }
+  const sincrono = geocodificarLocal(entrada);
+  if (sincrono && sincrono.valido) return sincrono;
+  if (typeof entrada === "string") {
+    const viaRua = await geocodificarRuaLivreViaCep(entrada);
+    if (viaRua) return viaRua;
+  }
+  return sincrono;
+}
+export function __paraEntradaRota(geo, original) {
+  if (!geo || !geo.valido || geo.tipoResolvido !== "rua_livre_via_cep_propria") return original;
+  return { lat: geo.lat, lng: geo.lng, nome: geo.rotulo, logradouro: geo.logradouro, bairro: geo.bairro, cidade: geo.cidade, uf: geo.uf, cep: geo.cep };
+}
+
 /**
  * Geocodificação Reversa Soberana: recebe (lat, lng) e encontra o ponto urbano ou município IBGE mais próximo.
  */
@@ -671,7 +845,7 @@ function montarCampoEmv(id, valor) {
   return `${id}${tam}${str}`;
 }
 
-export function gerarCobrancaPixCorrida(valorReais, txid = 'ROTASPRO2026', chavePix = 'pagamentos@ozpro.com.br') {
+export function gerarCobrancaPixCorrida(valorReais, txid = 'ROTASPRO2026', chavePix = 'pagamentos@exemplo.com.br') {
   const valorFmt = Number(valorReais || 0).toFixed(2);
   const gui = montarCampoEmv('00', 'br.gov.bcb.pix');
   const key = montarCampoEmv('01', chavePix);
@@ -686,7 +860,7 @@ export function gerarCobrancaPixCorrida(valorReais, txid = 'ROTASPRO2026', chave
     '5303986' +
     montarCampoEmv('54', valorFmt) +
     '5802BR' +
-    montarCampoEmv('59', 'PONTE ROTAS PRO') +
+    montarCampoEmv('59', 'ROTAS PRO') +
     montarCampoEmv('60', 'SAO PAULO') +
     additionalData +
     '6304';
@@ -701,7 +875,7 @@ export function gerarCobrancaPixCorrida(valorReais, txid = 'ROTASPRO2026', chave
     txid: txidClean,
     crc16: crc,
     pixCopiaECola: copiaECola,
-    qrCodeSvgEndpoint: `https://pixvalidator-pro-api.pixvalidator.workers.dev/api/pix/qrcode?chave=${encodeURIComponent(chavePix)}&valor=${valorFmt}&nome=PONTE+ROTAS&cidade=SAO+PAULO&txid=${txidClean}`
+    qrCodeSvgEndpoint: `https://pixvalidator-pro-api.pixvalidator.workers.dev/api/pix/qrcode?chave=${encodeURIComponent(chavePix)}&valor=${valorFmt}&nome=ROTAS+PRO&cidade=SAO+PAULO&txid=${txidClean}`
   };
 }
 
@@ -1673,7 +1847,7 @@ export function calcularTelemetriaVelocidade(opcoes = {}) {
       ? 'INFRACAO_GRAVE_VELOCIDADE'
       : (excessoVelocidade ? 'ALERTA_LIMITE_ULTRAPASSADO' : 'VELOCIDADE_SEGURA'),
     configuracaoModal: config,
-    fonteGps: velocidadeGpsKmh !== null ? 'gps_dispositivo_real' : 'telemetria_calibrada_ponte'
+    fonteGps: velocidadeGpsKmh !== null ? 'gps_dispositivo_real' : 'telemetria_calibrada'
   };
 }
 
@@ -2043,7 +2217,7 @@ export function calcularRotaCompleta(opcoes = {}) {
   const waypoints = gerarWaypointsMalhaViaria(origemGeo, destinoGeo, 16);
   const pedagios = detectarPedagiosNaRota(waypoints, modal, eixosCaminhao);
 
-  // Inteligência de Combustível ANP & Placas Pro
+  // Inteligência de Combustível (estimativa) & Placas Pro
   const ufRef = origemGeo.uf || 'SP';
   const precosAnp = PRECOS_COMBUSTIVEL_ANP_UF[ufRef] || PRECOS_COMBUSTIVEL_ANP_UF.DEFAULT;
   const infoPlaca = diagnosticarPlacaNaRota(placa);
@@ -2302,7 +2476,7 @@ export function otimizarRotaMultiParadas(opcoes = {}) {
   };
 }
 
-// ─── 12. SIMULADOR DE TRACKING AO VIVO EM TEMPO REAL (ESTILO UBER / IFOOD) ───
+// ─── 12. SIMULADOR DE TRACKING (POSICAO SIMULADA, NAO E GPS REAL) ───
 
 export function calcularTrackingViagemAoVivo(opcoes = {}) {
   const rota = calcularRotaCompleta(opcoes);
@@ -2523,8 +2697,8 @@ export function renderizarMapaRotaSvg(opcoes = {}) {
     <circle r="10" fill="#a3e635" stroke="#090e1a" stroke-width="3"/>
     <text y="3.5" fill="#090e1a" font-family="sans-serif" font-size="10" font-weight="900" text-anchor="middle">A</text>
     <rect x="-75" y="16" width="150" height="34" rx="7" fill="${hudBg}" stroke="${hudBorder}" stroke-width="1.2"/>
-    <text x="0" y="30" fill="${textPrimary}" font-family="sans-serif" font-size="10.5" font-weight="800" text-anchor="middle">${labelOrigem}</text>
-    <text x="0" y="43" fill="${textSecondary}" font-family="sans-serif" font-size="8.5" text-anchor="middle">${subOrigem}</text>
+    <text x="0" y="30" fill="${textPrimary}" font-family="sans-serif" font-size="10.5" font-weight="800" text-anchor="middle">${__esc(labelOrigem)}</text>
+    <text x="0" y="43" fill="${textSecondary}" font-family="sans-serif" font-size="8.5" text-anchor="middle">${__esc(subOrigem)}</text>
   </g>
 
   <!-- Pin de Destino (Ponto B - Azul Elétrico) -->
@@ -2533,8 +2707,8 @@ export function renderizarMapaRotaSvg(opcoes = {}) {
     <circle r="10" fill="#3b82f6" stroke="#ffffff" stroke-width="3"/>
     <text y="3.5" fill="#ffffff" font-family="sans-serif" font-size="10" font-weight="900" text-anchor="middle">B</text>
     <rect x="-75" y="-54" width="150" height="34" rx="7" fill="${hudBg}" stroke="${hudBorder}" stroke-width="1.2"/>
-    <text x="0" y="-40" fill="${textPrimary}" font-family="sans-serif" font-size="10.5" font-weight="800" text-anchor="middle">${labelDestino}</text>
-    <text x="0" y="-27" fill="${textSecondary}" font-family="sans-serif" font-size="8.5" text-anchor="middle">${subDestino}</text>
+    <text x="0" y="-40" fill="${textPrimary}" font-family="sans-serif" font-size="10.5" font-weight="800" text-anchor="middle">${__esc(labelDestino)}</text>
+    <text x="0" y="-27" fill="${textSecondary}" font-family="sans-serif" font-size="8.5" text-anchor="middle">${__esc(subDestino)}</text>
   </g>
 
   <!-- Avatar / Veículo em Tempo Real na Posição do Progresso -->
@@ -2546,7 +2720,7 @@ export function renderizarMapaRotaSvg(opcoes = {}) {
     <rect x="-4.5" y="-4" width="9" height="5" rx="1.5" fill="#090e1a"/>
     <!-- Etiqueta Flutuante do Veículo -->
     <rect x="-56" y="-38" width="112" height="20" rx="10" fill="#a3e635"/>
-    <text x="0" y="-25" fill="#090e1a" font-family="monospace" font-size="10" font-weight="900" text-anchor="middle">${tracking.motoristaSimulado.placa} • ${progresso}%</text>
+    <text x="0" y="-25" fill="#090e1a" font-family="monospace" font-size="10" font-weight="900" text-anchor="middle">${__esc(tracking.motoristaSimulado.placa)} • ${progresso}%</text>
   </g>
 
   <!-- HUD Superior Esquerdo: Telemetria da Corrida / Entrega (Estilo Uber) -->
@@ -2559,7 +2733,7 @@ export function renderizarMapaRotaSvg(opcoes = {}) {
     <text x="54" y="55" fill="${textSecondary}" font-family="monospace" font-size="9.5">Bússola: ${tracking.telemetriaVeiculo.bearingGraus}° ${tracking.telemetriaVeiculo.sentido} • ETA ${rota.resumoViagem.horarioEstimadoChegada}</text>
   </g>
 
-  <!-- HUD Superior Direito: Cotação & Combustível ANP -->
+  <!-- HUD Superior Direito: Cotação & Combustível (estimativa) -->
   <g transform="translate(555, 16)" filter="url(#cardShadow)">
     <rect width="227" height="64" rx="12" fill="${hudBg}" stroke="${hudBorder}" stroke-width="1.2"/>
     <text x="16" y="23" fill="${textSecondary}" font-family="sans-serif" font-size="9.5" font-weight="700">TARIFA ESTIMADA (${rota.modalSelecionado.toUpperCase()})</text>
@@ -2572,7 +2746,7 @@ export function renderizarMapaRotaSvg(opcoes = {}) {
     <rect width="764" height="26" rx="8" fill="${hudBg}" stroke="${hudBorder}" stroke-width="1"/>
     <rect x="6" y="8" width="752" height="10" rx="5" fill="${isDark ? '#1e293b' : '#cbd5e1'}"/>
     <rect x="6" y="8" width="${Math.max(12, Math.round((752 * progresso) / 100))}" height="10" rx="5" fill="url(#routeNeon)"/>
-    <text x="382" y="16.5" fill="${textPrimary}" font-family="monospace" font-size="9.5" font-weight="800" text-anchor="middle">PONTE ROTAS PRO ANYCAST • PROGRESSO DA ENTREGA: ${progresso}%</text>
+    <text x="382" y="16.5" fill="${textPrimary}" font-family="monospace" font-size="9.5" font-weight="800" text-anchor="middle">ROTAS PRO ANYCAST • PROGRESSO DA ENTREGA: ${progresso}%</text>
   </g>
 </svg>`;
 }

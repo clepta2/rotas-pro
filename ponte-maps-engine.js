@@ -1,6 +1,6 @@
 /**
- * ponte-maps-engine.js
- * Motor Cartográfico Vetorial Canvas 2D HiDPI (60 FPS) Soberano — Ecossistema Ponte / OZPro
+ * maps-engine.js
+ * Motor Cartografico Vetorial Canvas 2D HiDPI (base OpenStreetMap) — Rotas Pro
  * 100% Zero Dependências Externas (Sem Google Maps JS, Sem Mapbox GL, Sem Leaflet).
  *
  * Recursos:
@@ -64,7 +64,7 @@ export function resumirCoberturaViewport({ lat, lng, zoom, width, height, tileZo
   };
 }
 
-export class PonteMapEngine {
+export class RotasMapEngine {
   constructor(canvas, options = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
@@ -176,8 +176,8 @@ export class PonteMapEngine {
   }
 
   latLngToScreen(lat, lng) {
-    const center = PonteMapEngine.project(this.lat, this.lng, this.zoom);
-    const pt = PonteMapEngine.project(lat, lng, this.zoom);
+    const center = RotasMapEngine.project(this.lat, this.lng, this.zoom);
+    const pt = RotasMapEngine.project(lat, lng, this.zoom);
     const isHeadUp = this.driverMode && this.headingUp && this.currentVehicleAngle !== undefined;
     const ax = this.width / 2;
     const ay = isHeadUp ? this.height * 0.70 : this.height / 2;
@@ -188,7 +188,7 @@ export class PonteMapEngine {
   }
 
   screenToLatLng(sx, sy) {
-    const center = PonteMapEngine.project(this.lat, this.lng, this.zoom);
+    const center = RotasMapEngine.project(this.lat, this.lng, this.zoom);
     const isHeadUp = this.driverMode && this.headingUp && this.currentVehicleAngle !== undefined;
     const ax = this.width / 2;
     const ay = isHeadUp ? this.height * 0.70 : this.height / 2;
@@ -207,7 +207,7 @@ export class PonteMapEngine {
 
     const wx = center.x + (unX - ax);
     const wy = center.y + (unY - ay);
-    return PonteMapEngine.unproject(wx, wy, this.zoom);
+    return RotasMapEngine.unproject(wx, wy, this.zoom);
   }
 
   _resize() {
@@ -396,7 +396,7 @@ export class PonteMapEngine {
 
     if (typeof caches !== 'undefined') {
       try {
-        const cache = await caches.open('ponte-maps-tiles-v1');
+        const cache = await caches.open('rotas-maps-tiles-v1');
         const hit = await cache.match(url);
         if (hit) return await parseRes(hit);
         const res = await fetch(url);
@@ -489,8 +489,8 @@ export class PonteMapEngine {
   _visibleSignalShards() {
     const tl = this.screenToLatLng(0, 0);
     const br = this.screenToLatLng(this.width, this.height);
-    const a = PonteMapEngine.tileOf(tl.lat, tl.lng, 12);
-    const b = PonteMapEngine.tileOf(br.lat, br.lng, 12);
+    const a = RotasMapEngine.tileOf(tl.lat, tl.lng, 12);
+    const b = RotasMapEngine.tileOf(br.lat, br.lng, 12);
     const out = [];
     if ((b.x - a.x + 1) * (b.y - a.y + 1) > 9) return out;
     for (let x = a.x; x <= b.x; x++) {
@@ -655,7 +655,7 @@ export class PonteMapEngine {
           // 1. Checa Cache Storage persistente do navegador (0ms, zero rede)
           if (typeof caches !== 'undefined') {
             try {
-              const cache = await caches.open('ponte-maps-tiles-v1');
+              const cache = await caches.open('rotas-maps-tiles-v1');
               const hit = await cache.match(url);
               if (hit) data = await hit.json();
               if (!data) {
@@ -857,8 +857,8 @@ export class PonteMapEngine {
   }
 
   _panBy(dx, dy) {
-    const center = PonteMapEngine.project(this.lat, this.lng, this.zoom);
-    const next = PonteMapEngine.unproject(center.x - dx, center.y - dy, this.zoom);
+    const center = RotasMapEngine.project(this.lat, this.lng, this.zoom);
+    const next = RotasMapEngine.unproject(center.x - dx, center.y - dy, this.zoom);
     this.lat = Math.max(-80, Math.min(80, next.lat));
     this.lng = next.lng;
     this.needsRender = true;
@@ -878,7 +878,7 @@ export class PonteMapEngine {
         if (this.onZoomChange) this.onZoomChange(this.zoom);
 
         if (this.zoomAnchor) {
-          const afterProj = PonteMapEngine.project(this.zoomAnchor.lat, this.zoomAnchor.lng, this.zoom);
+          const afterProj = RotasMapEngine.project(this.zoomAnchor.lat, this.zoomAnchor.lng, this.zoom);
           const isHeadUp = this.driverMode && this.headingUp && this.currentVehicleAngle !== undefined;
           const ax = this.width / 2;
           const ay = isHeadUp ? this.height * 0.70 : this.height / 2;
@@ -893,7 +893,7 @@ export class PonteMapEngine {
             unX = ax + dx * cos - dy * sin;
             unY = ay + dx * sin + dy * cos;
           }
-          const newCenter = PonteMapEngine.unproject(afterProj.x - (unX - ax), afterProj.y - (unY - ay), this.zoom);
+          const newCenter = RotasMapEngine.unproject(afterProj.x - (unX - ax), afterProj.y - (unY - ay), this.zoom);
           this.lat = Math.max(-80, Math.min(80, newCenter.lat));
           this.lng = newCenter.lng;
         }
@@ -922,7 +922,8 @@ export class PonteMapEngine {
     };
     requestAnimationFrame(tick);
   }
-
+
+
   // Paleta cartográfica de alta fidelidade (estilo Google Maps / Apple Maps / Uber)
   _getHqPalette() {
     if (this.theme === 'light') {
@@ -1319,15 +1320,15 @@ export class PonteMapEngine {
       return;
     }
     let tz = this._terrainZoomFor(this.zoom);
-    const center = PonteMapEngine.tileOf(this.lat, this.lng, tz);
+    const center = RotasMapEngine.tileOf(this.lat, this.lng, tz);
     while (tz > 7 && !this._hasTerrain(tz, center.x, center.y)) {
       tz = tz === 12 ? 10 : 7;
-      const c2 = PonteMapEngine.tileOf(this.lat, this.lng, tz);
+      const c2 = RotasMapEngine.tileOf(this.lat, this.lng, tz);
       center.x = c2.x; center.y = c2.y;
     }
 
     const scaleFactor = 256 * Math.pow(2, this.zoom - tz);
-    const cp = PonteMapEngine.project(this.lat, this.lng, this.zoom);
+    const cp = RotasMapEngine.project(this.lat, this.lng, this.zoom);
     const tlx = cp.x - this.width / 2;
     const tly = cp.y - this.height / 2;
     const minTx = Math.floor(tlx / scaleFactor);
@@ -1449,7 +1450,7 @@ export class PonteMapEngine {
       for (const pts of lines) {
         pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       }
-      ctx.strokeStyle = PonteMapEngine.speedColor(kmh);
+      ctx.strokeStyle = RotasMapEngine.speedColor(kmh);
       ctx.globalAlpha = 0.72;
       ctx.lineWidth = lw;
       ctx.stroke();
@@ -1481,7 +1482,7 @@ export class PonteMapEngine {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     legend.forEach((k, i) => {
-      ctx.fillStyle = PonteMapEngine.speedColor(k);
+      ctx.fillStyle = RotasMapEngine.speedColor(k);
       ctx.fillRect(lx + i * 30, ly - 2, 8, 4);
       ctx.fillStyle = '#e2e8f0';
       ctx.fillText(String(k), lx + i * 30 + 10, ly + 0.5);
@@ -1969,7 +1970,7 @@ export class PonteMapEngine {
   _hqVisibleTiles() {
     const tz = this._hqTileZoom();
     const scale = 256 * Math.pow(2, this.zoom - tz);
-    const cp = PonteMapEngine.project(this.lat, this.lng, this.zoom);
+    const cp = RotasMapEngine.project(this.lat, this.lng, this.zoom);
     const tlx = cp.x - this.width / 2;
     const tly = cp.y - this.height / 2;
     const minTx = Math.floor(tlx / scale);
@@ -2044,7 +2045,7 @@ export class PonteMapEngine {
     if (this.zoom < 4.0) return false;
     if (!this.hqIndex) { this._loadHqIndex(); return false; }
     const tz = this._hqTileZoom();
-    const c = PonteMapEngine.tileOf(this.lat, this.lng, tz);
+    const c = RotasMapEngine.tileOf(this.lat, this.lng, tz);
     if (this._hasHq(tz, c.x, c.y)) return true;
     for (const az of [13, 12, 10, 8, 6, 5, 4]) {
       if (az >= tz) continue;
@@ -2796,7 +2797,7 @@ export class PonteMapEngine {
   _renderBrasilGeo(ctx, pal, pass = 'all') {
     const g = this.brasilGeo;
     const scale = 256 * Math.pow(2, this.zoom);
-    const center = PonteMapEngine.project(this.lat, this.lng, this.zoom);
+    const center = RotasMapEngine.project(this.lat, this.lng, this.zoom);
     const isHeadUp = this.driverMode && this.headingUp && this.currentVehicleAngle !== undefined;
     const ax = this.width / 2;
     const ay = isHeadUp ? this.height * 0.70 : this.height / 2;
@@ -3089,7 +3090,7 @@ export class PonteMapEngine {
     const tz = Math.min(14, Math.max(10, Math.floor(this.zoom)));
     const scaleFactor = 256 * Math.pow(2, this.zoom - tz);
 
-    const centerProj = PonteMapEngine.project(this.lat, this.lng, this.zoom);
+    const centerProj = RotasMapEngine.project(this.lat, this.lng, this.zoom);
     const tlWorldX = centerProj.x - this.width / 2;
     const tlWorldY = centerProj.y - this.height / 2;
 

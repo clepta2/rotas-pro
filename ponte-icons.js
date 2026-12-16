@@ -1,7 +1,7 @@
 /**
- * ponte-icons.js
- * Motor Vetorial Soberano de Ícones da Suíte Ponte / OZPro
- * 100% Zero Dependências Externas (Sem UNPKG, Sem CDNs, Sem Scripts de Terceiros)
+ * rotas-icons.js
+ * Icones vetoriais do Rotas Pro
+ * Icones embutidos (sem CDN de icones nesta landing)
  * Entrega nativa e instantânea diretamente da memória RAM
  */
 (function() {
@@ -40,7 +40,7 @@
     icons: ICONS,
     getIconSvg: getIconSvg
   };
-  window.ponteIcons = window.lucide;
+  window.rotasIcons = window.lucide;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', createIcons);
