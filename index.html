@@ -3,20 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rotas & Mapas Pro • Console Oficial Anycast • Ponte API Market</title>
-  <meta name="description" content="Motor Soberano de Mapas, Rotas, Tracking de Entregas e Viagens ao Vivo (estilo Uber/iFood), Logística Rodoviária ANTT com Praças de Pedágio, Otimizador Multi-Paradas TSP e Geocodificação Reversa IBGE na Cloudflare Edge." />
+  <title>Rotas & Mapas Pro • Console</title>
+  <meta name="description" content="Mapas e rotas com base OpenStreetMap em R2 próprio, tracking simulado de entregas, catálogo embutido de pedágios (tarifas fixas, sem data declarada), otimizador multi-paradas TSP e geocodificação reversa IBGE na Cloudflare Workers." />
+  <link rel="icon" href="brand/rotas-mark.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css?v=4.0.0" />
   <script>
     (function() {
-      const savedTheme = localStorage.getItem('ponte.theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      const savedTheme = localStorage.getItem('rotas.theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       document.documentElement.setAttribute('data-theme', savedTheme);
     })();
   </script>
   <script>
 /**
- * ponte-icons.js
- * Motor Vetorial Soberano de Ícones da Suíte Ponte / OZPro
- * 100% Zero Dependências Externas (Sem UNPKG, Sem CDNs, Sem Scripts de Terceiros)
+ * rotas-icons.js
+ * Icones vetoriais do Rotas Pro
+ * Icones embutidos (sem CDN de icones nesta landing)
  * Entrega nativa e instantânea diretamente da memória RAM
  */
 (function() {
@@ -55,7 +56,7 @@
     icons: ICONS,
     getIconSvg: getIconSvg
   };
-  window.ponteIcons = window.lucide;
+  window.rotasIcons = window.lucide;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', createIcons);
@@ -454,21 +455,21 @@
     <!-- Sidebar Oficial -->
     <aside class="sidebar" aria-label="Navegação principal">
       <button class="sidebar-drawer-close" id="sidebar-drawer-close" aria-label="Fechar menu lateral"><i data-lucide="x"></i></button>
-      <a class="brand" href="#playground" aria-label="Ponte API, Rotas Pro">
-        <img src="brand/ozpro-mark.svg" alt="Ponte API Logo" style="width:38px;height:38px;border-radius:10px;object-fit:contain;background:var(--mint);padding:4px;box-shadow:0 4px 12px rgba(163,230,53,0.35);" />
-        <span><strong>ponte</strong><small>ROTAS & MAPAS PRO</small></span>
+      <a class="brand" href="#playground" aria-label="Rotas & Mapas Pro">
+        <img src="brand/rotas-mark.svg" alt="Rotas & Mapas Pro" style="width:38px;height:38px;border-radius:10px;object-fit:contain;background:var(--mint);padding:4px;box-shadow:0 4px 12px rgba(163,230,53,0.35);" />
+        <span><strong>Rotas & Mapas</strong><small>PRO API</small></span>
       </a>
 
       <nav class="primary-nav" id="primary-nav">
         <div class="nav-section-label">MÓDULOS DE GEOLOCALIZAÇÃO</div>
         <button class="nav-link is-active" data-view="tracking">
-          <i data-lucide="compass"></i> <span>Mapa & Tracking Uber/iFood</span>
+          <i data-lucide="compass"></i> <span>Mapa & Tracking (simulado)</span>
         </button>
         <button class="nav-link" data-view="otimizador">
           <i data-lucide="shuffle"></i> <span>Otimizador Multi-Paradas (TSP)</span>
         </button>
         <button class="nav-link" data-view="pedagios">
-          <i data-lucide="receipt"></i> <span>Rodovias & Pedágios ANTT</span>
+          <i data-lucide="receipt"></i> <span>Rodovias & Pedágios (catálogo)</span>
         </button>
         <button class="nav-link" data-view="geocoding">
           <i data-lucide="map-pin"></i> <span>Geocodificação & CEP Reverso</span>
@@ -492,16 +493,16 @@
       <div class="sidebar-bottom">
         <div class="status-row">
           <span class="status-dot connected"></span>
-          <span>Cloudflare Edge · &lt;2ms</span>
+          <span>Cloudflare Workers</span>
         </div>
         <div class="profile-row">
           <div class="avatar lg">RP</div>
           <div class="profile-copy">
             <strong>Rotas & Mapas Pro</strong>
-            <span>5.570 Cidades · Zero 3ºs</span>
+            <span>Municípios IBGE · base OSM/R2</span>
           </div>
         </div>
-        <div class="sidebar-version">v1.0.0 · IBGE · DNE · ANTT · © OpenStreetMap</div>
+        <div class="sidebar-version">v1.0.0 · IBGE · DNE · © OpenStreetMap</div>
       </div>
     </aside>
 
@@ -514,29 +515,27 @@
           <i data-lucide="chevron-right"></i>
           <span>Logística & Mobilidade</span>
           <i data-lucide="chevron-right"></i>
-          <strong id="breadcrumb-title">Mapa & Tracking Uber/iFood</strong>
+          <strong id="breadcrumb-title">Mapa & Tracking (simulado)</strong>
         </div>
         <div class="topbar-actions">
           <span class="environment">
             <span class="status-dot connected"></span>
-            100% Soberano (Zero Google Maps / Mapbox)
+            Sem Google Maps/Mapbox em execução (base OSM em R2 próprio)
           </span>
           <button class="icon-button theme-toggle-btn" id="theme-toggle-btn" aria-label="Alternar tema" title="Alternar tema claro/escuro">
             <i data-lucide="moon"></i>
           </button>
-          <a href="https://github.com/clepta2/my-api-marketplace" target="_blank" rel="noopener" class="primary-button accent" style="text-decoration:none;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;padding:0 16px;height:36px;">
-            <i data-lucide="sparkles"></i> <span>Ponte Marketplace</span>
-          </a>
+
         </div>
       </header>
 
       <div class="content-wrap">
         <div class="page-heading">
           <div>
-            <p class="eyebrow">MOBILIDADE URBANA, TRACKING EM TEMPO REAL & LOGÍSTICA ANTT</p>
-            <h1>Rotas & Mapas Pro • Console Oficial Anycast</h1>
+            <p class="eyebrow">MOBILIDADE URBANA, TRACKING SIMULADO & LOGÍSTICA</p>
+            <h1>Rotas & Mapas Pro • Console</h1>
             <p class="page-subtitle">
-              Roteamento urbano e rodoviário, telemetria de entregas ao vivo a 60fps (estilo Uber / iFood), otimizador de múltiplas paradas (TSP 2-Opt), praças de pedágio, custo real de combustível ANP e cobrança Pix integrada.
+              Roteamento urbano e rodoviário sobre base OpenStreetMap, tracking simulado de entregas, otimizador de múltiplas paradas (TSP 2-Opt), catálogo embutido de pedágios e estimativa de combustível por tabela fixa sem data declarada (confira o preço vigente) e QR Code Pix de exemplo.
             </p>
           </div>
         </div>
@@ -545,37 +544,37 @@
         <div class="billing-models-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 22px;">
           <div class="model-card credit-card" style="padding:16px 20px;">
             <div class="model-card-header" style="margin-bottom:8px;">
-              <span class="model-badge credit"><i data-lucide="compass"></i> TRACKING 60FPS</span>
+              <span class="model-badge credit"><i data-lucide="compass"></i> TRACKING SIMULADO</span>
             </div>
-            <div style="font-size:19px;font-weight:800;color:var(--ink);margin-bottom:4px;">Estilo Uber & iFood</div>
-            <p style="font-size:12px;color:var(--muted);margin:0;">Mapa vetorial com posição ao vivo do motorista, bússola, ETA e progresso em tempo real.</p>
+            <div style="font-size:19px;font-weight:800;color:var(--ink);margin-bottom:4px;">Simulação de entrega</div>
+            <p style="font-size:12px;color:var(--muted);margin:0;">Mapa vetorial com posição simulada do motorista, bússola, ETA e progresso da simulação.</p>
           </div>
           <div class="model-card subscription-card" style="padding:16px 20px;">
             <div class="model-card-header" style="margin-bottom:8px;">
               <span class="model-badge sub"><i data-lucide="shuffle"></i> ALGORITMO TSP 2-OPT</span>
             </div>
             <div style="font-size:19px;font-weight:800;color:var(--ink);margin-bottom:4px;">Roteirizador Multi-Stop</div>
-            <p style="font-size:12px;color:var(--muted);margin:0;">Reordena dezenas de entregas instantaneamente para o menor trajeto e menor gasto de combustível.</p>
+            <p style="font-size:12px;color:var(--muted);margin:0;">Reordena as paradas de entrega (TSP 2-Opt) buscando trajeto mais curto.</p>
           </div>
           <div class="model-card tier-card" style="padding:16px 20px;">
             <div class="model-card-header" style="margin-bottom:8px;">
               <span class="model-badge tier"><i data-lucide="shield-check"></i> ECOSSISTEMA PLUGADO</span>
             </div>
-            <div style="font-size:19px;font-weight:800;color:var(--ink);margin-bottom:4px;">CEPs + Placas + ANP + Pix</div>
-            <p style="font-size:12px;color:var(--muted);margin:0;">Cruza consumo Inmetro da placa, preço da gasolina na UF, pedágios e gera QR Code Pix da corrida.</p>
+            <div style="font-size:19px;font-weight:800;color:var(--ink);margin-bottom:4px;">CEPs + Placas + Combustível + Pix</div>
+            <p style="font-size:12px;color:var(--muted);margin:0;">Estima consumo e custo de combustível por tabela fixa sem data declarada, soma pedágios do catálogo embutido e gera QR Code Pix de exemplo.</p>
           </div>
         </div>
 
         <!-- Abas -->
         <div class="tab-nav-bar">
           <button class="tab-nav-btn is-active" data-tab="tracking">
-            <i data-lucide="compass"></i> <span>Mapa & Tracking Ao Vivo</span>
+            <i data-lucide="compass"></i> <span>Mapa & Tracking Simulado</span>
           </button>
           <button class="tab-nav-btn" data-tab="otimizador">
             <i data-lucide="shuffle"></i> <span>Otimizador Multi-Paradas (TSP)</span>
           </button>
           <button class="tab-nav-btn" data-tab="pedagios">
-            <i data-lucide="receipt"></i> <span>Rodovias & Pedágios ANTT</span>
+            <i data-lucide="receipt"></i> <span>Rodovias & Pedágios (catálogo)</span>
           </button>
           <button class="tab-nav-btn" data-tab="geocoding">
             <i data-lucide="map-pin"></i> <span>Geocodificação & CEP Reverso</span>
@@ -591,7 +590,7 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
                   <span style="font-size:14px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:8px;">
                     <i data-lucide="compass" style="color:var(--blue);"></i>
-                    <span>Simulador de Viagem & Entrega em Tempo Real</span>
+                    <span>Simulador de Viagem & Entrega (simulação, valores estimados)</span>
                   </span>
                   <span class="status-badge-pill green" id="live-status-pill">EM DESLOCAMENTO</span>
                 </div>
@@ -616,9 +615,9 @@
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button class="modal-chip" data-modal="a_pe"><i data-lucide="footprints"></i> <span>A pé</span></button>
                     <button class="modal-chip" data-modal="bike"><i data-lucide="bike"></i> <span>Bicicleta</span></button>
-                    <button class="modal-chip is-active" data-modal="carro"><i data-lucide="car"></i> <span>Carro (Uber)</span></button>
-                    <button class="modal-chip" data-modal="moto"><i data-lucide="zap"></i> <span>Moto (iFood)</span></button>
-                    <button class="modal-chip" data-modal="caminhao"><i data-lucide="layers"></i> <span>Caminhão ANTT</span></button>
+                    <button class="modal-chip is-active" data-modal="carro"><i data-lucide="car"></i> <span>Carro</span></button>
+                    <button class="modal-chip" data-modal="moto"><i data-lucide="zap"></i> <span>Moto</span></button>
+                    <button class="modal-chip" data-modal="caminhao"><i data-lucide="layers"></i> <span>Caminhão</span></button>
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;">
                     <button id="btn-device-speed" class="secondary-button" style="height:34px;padding:0 10px;font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;" title="Ler velocidade real do celular via GPS integrado">
@@ -635,7 +634,7 @@
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11px;margin-bottom:14px;">
                   <span style="color:var(--muted);font-weight:700;">Rotas prontas:</span>
                   <button class="secondary-button preset-rota-btn" data-orig="01310-100" data-dest="04538-133" data-modal="moto" style="height:26px;padding:0 9px;font-size:11px;">Delivery: Av. Paulista → Faria Lima</button>
-                  <button class="secondary-button preset-rota-btn" data-orig="01310-100" data-dest="04626-911" data-modal="carro" style="height:26px;padding:0 9px;font-size:11px;">Uber: Paulista → Aeroporto Congonhas</button>
+                  <button class="secondary-button preset-rota-btn" data-orig="01310-100" data-dest="04626-911" data-modal="carro" style="height:26px;padding:0 9px;font-size:11px;">Carro: Paulista → Aeroporto Congonhas</button>
                   <button class="secondary-button preset-rota-btn" data-orig="01310-100" data-dest="20040-002" data-modal="caminhao" style="height:26px;padding:0 9px;font-size:11px;">Via Dutra: São Paulo → Rio de Janeiro</button>
                   <button class="secondary-button preset-rota-btn" data-orig="01001-000" data-dest="11060-001" data-modal="carro" style="height:26px;padding:0 9px;font-size:11px;">Imigrantes: SP → Santos</button>
                 </div>
@@ -662,7 +661,7 @@
 
                 <!-- Viewport do Mapa Vetorial Interativo 60 FPS (Estilo Google Maps / Uber) -->
                 <div class="map-viewport-frame" id="map-viewport-frame">
-                  <canvas id="ponte-map-canvas" style="display:block;width:100%;height:100%;cursor:grab;"></canvas>
+                  <canvas id="rotas-map-canvas" style="display:block;width:100%;height:100%;cursor:grab;"></canvas>
 
                   <!-- Barra Flutuante de Busca & Camadas -->
                   <div class="map-search-overlay">
@@ -796,20 +795,20 @@
                   <div id="map-route-quality" hidden role="status" aria-live="polite" style="font-weight:700;"></div>
                 </div>
 
-                <!-- Cards de Tarifa (Uber / iFood / Combustível ANP / Pix) -->
+                <!-- Cards de Tarifa (Uber / iFood / Combustível (estimativa) / Pix) -->
                 <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(145px, 1fr));gap:10px;margin-bottom:16px;">
                   <div style="padding:12px;border-radius:var(--radius-md);background:var(--paper-elevated,#111827);border:1px solid var(--line);">
-                    <div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;">iFood Moto Delivery</div>
+                    <div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;">Moto delivery (estimativa)</div>
                     <div id="card-val-moto" style="font-size:17px;font-weight:900;color:#10b981;font-family:monospace;margin-top:2px;">R$ 14,90</div>
                     <div id="card-eta-moto" style="font-size:10.5px;color:var(--muted);">ETA: 11 min</div>
                   </div>
                   <div style="padding:12px;border-radius:var(--radius-md);background:var(--paper-elevated,#111827);border:1px solid var(--line);">
-                    <div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;">Corrida UberX</div>
+                    <div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;">Corrida de carro (estimativa)</div>
                     <div id="card-val-uberx" style="font-size:17px;font-weight:900;color:#38bdf8;font-family:monospace;margin-top:2px;">R$ 21,40</div>
                     <div id="card-eta-carro" style="font-size:10.5px;color:var(--muted);">ETA: 14 min</div>
                   </div>
                   <div style="padding:12px;border-radius:var(--radius-md);background:var(--paper-elevated,#111827);border:1px solid var(--line);">
-                    <div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;">Combustível ANP</div>
+                    <div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;">Combustível (estimativa)</div>
                     <div id="card-val-combustivel" style="font-size:17px;font-weight:900;color:#f59e0b;font-family:monospace;margin-top:2px;">R$ 2,45</div>
                     <div id="card-litros-comb" style="font-size:10.5px;color:var(--muted);">0,42 L (Gasolina)</div>
                   </div>
@@ -890,12 +889,12 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                   <span style="font-size:14px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:8px;">
                     <i data-lucide="receipt" style="color:var(--blue);"></i>
-                    <span>Calculadora de Pedágios & Frete Rodoviário ANTT</span>
+                    <span>Calculadora de Pedágios & Frete Rodoviário (estimativa)</span>
                   </span>
                   <span class="status-badge-pill amber">Sem Parar / ConectCar</span>
                 </div>
                 <p style="font-size:12px;color:var(--muted);margin-bottom:14px;">
-                  Simule viagens rodoviárias entre estados ou para o litoral/interior e veja todas as praças de pedágio detectadas no corredor:
+                  Simule viagens rodoviárias e veja as praças do catálogo embutido (16 praças conferidas em 2026-12-15; tarifas fixas sem data declarada, confira a concessionária) detectadas no corredor:
                 </p>
 
                 <div style="display:grid;grid-template-columns:1fr 1fr 110px;gap:10px;margin-bottom:12px;">
@@ -911,7 +910,7 @@
                 </div>
 
                 <button id="btn-exec-pedagios" class="primary-button accent" style="height:38px;padding:0 16px;font-size:12.5px;font-weight:700;margin-bottom:16px;">
-                  <i data-lucide="play"></i> <span>Calcular Pedágios e Piso ANTT</span>
+                  <i data-lucide="play"></i> <span>Calcular Pedágios e Frete Estimado</span>
                 </button>
 
                 <div id="pedagios-result-list" style="display:grid;gap:8px;font-size:12px;">
@@ -928,7 +927,7 @@
                     <i data-lucide="map-pin" style="color:var(--blue);"></i>
                     <span>Geocodificação Direta & CEP Reverso (GPS → Endereço)</span>
                   </span>
-                  <span class="status-badge-pill blue">5.570 Municípios IBGE</span>
+                  <span class="status-badge-pill blue">Municípios IBGE (base embutida)</span>
                 </div>
                 <p style="font-size:12px;color:var(--muted);margin-bottom:14px;">
                   Converta coordenadas de GPS do celular do entregador no endereço, CEP, DDD e código IBGE mais próximo:
@@ -985,7 +984,7 @@
                   <div class="terminal-dot green"></div>
                 </div>
                 <div style="font-size:11px;font-weight:700;color:#94a3b8;font-family:monospace;">
-                  TELEMETRIA JSON ANYCAST (&lt;2MS)
+                  RESPOSTA JSON DA API
                 </div>
                 <button id="btn-copy-json" class="icon-button" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;" title="Copiar JSON">
                   <i data-lucide="copy"></i>
@@ -994,7 +993,7 @@
               <div style="min-height:320px;max-height:560px;overflow-y:auto;padding:14px;background:#091311;">
                 <div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:10.5px;color:#94a3b8;font-family:monospace;border-bottom:1px solid rgba(255,255,255,0.06);padding-bottom:6px;">
                   <span id="console-status" class="status-badge-pill green" style="padding:2px 8px;font-size:10px;">200 OK</span>
-                  <span id="console-latency">Latência: 1.1ms</span>
+                  <span id="console-latency">Latência: — (medida na chamada)</span>
                   <span>Cloudflare Edge</span>
                 </div>
                 <pre id="console-output" style="margin:0;font-family:monospace;font-size:11px;color:#f8fafc;line-height:1.5;"></pre>
@@ -1007,7 +1006,7 @@
   </div>
 
   <!-- Toast Flutuante -->
-  <div id="ponte-toast" style="position:fixed;bottom:24px;right:24px;z-index:9999;padding:10px 18px;border-radius:10px;background:rgba(15,23,42,0.95);border:1px solid rgba(163,230,53,0.4);color:#fff;font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:8px;transform:translateY(100px);opacity:0;transition:all 0.25s ease;pointer-events:none;">
+  <div id="rotas-toast" style="position:fixed;bottom:24px;right:24px;z-index:9999;padding:10px 18px;border-radius:10px;background:rgba(15,23,42,0.95);border:1px solid rgba(163,230,53,0.4);color:#fff;font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:8px;transform:translateY(100px);opacity:0;transition:all 0.25s ease;pointer-events:none;">
     <i data-lucide="check-circle-2" style="color:#a3e635;"></i>
     <span id="toast-msg">Copiado!</span>
   </div>
@@ -1029,7 +1028,7 @@
   </nav>
 
   <script type="module">
-    import { PonteMapEngine } from './ponte-maps-engine.js?v=4.7.0';
+    import { RotasMapEngine } from './maps-engine.js?v=4.7.0';
     import { calcularRotaCompleta, calcularTrackingViagemAoVivo, detectarPontesViadutosNaRota, diagnosticarPlacaNaRota } from './rotas-pro.js?v=4.7.0';
 
     const API_BASE = window.location.hostname.includes('workers.dev') ? '' : 'https://rotas-pro-api.clepta2.workers.dev';
@@ -1040,9 +1039,9 @@
     let lastClickedCoords = null;
 
     // Inicializa o Motor Cartográfico 60 FPS
-    const mapCanvas = document.getElementById('ponte-map-canvas');
+    const mapCanvas = document.getElementById('rotas-map-canvas');
     const initialTheme = document.documentElement.getAttribute('data-theme') || 'dark';
-    const mapEngine = window._mapEngine = new PonteMapEngine(mapCanvas, {
+    const mapEngine = window._mapEngine = new RotasMapEngine(mapCanvas, {
       apiBase: API_BASE,
       theme: initialTheme,
       lat: -23.5740,
@@ -1184,7 +1183,7 @@
     });
 
     function showToast(msg) {
-      const t = document.getElementById('ponte-toast');
+      const t = document.getElementById('rotas-toast');
       document.getElementById('toast-msg').textContent = msg;
       t.style.transform = 'translateY(0)';
       t.style.opacity = '1';
@@ -1243,7 +1242,7 @@
       const cur = document.documentElement.getAttribute('data-theme') || 'dark';
       const next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
-      localStorage.setItem('ponte.theme', next);
+      localStorage.setItem('rotas.theme', next);
       mapEngine.setTheme(next);
       syncMapStyleLabel(next);
     });
@@ -1507,7 +1506,7 @@
       const codeEl = document.getElementById('snippet-code');
 
       if (currentLang === 'curl') {
-        codeEl.textContent = 'curl -s "' + full + '" \\\\n  -H "x-api-key: rot_live_anycast_2026"';
+        codeEl.textContent = 'curl -s "' + full + '"';
       } else if (currentLang === 'nodejs') {
         codeEl.textContent = 'const res = await fetch("' + full + '");\nconst data = await res.json();\nconsole.log(data);';
       } else {
@@ -1884,7 +1883,7 @@
         const pracas = data.pedagios.pracas || [];
         document.getElementById('pedagios-result-list').innerHTML =
           '<div style="padding:12px;border-radius:8px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);display:flex;justify-content:space-between;">' +
-            '<span>Frete Mínimo ANTT (' + eixos + ' eixos): <strong>' + data.cotacoesCorridaEFrete.modalidades.freteRodoviarioAntt.formatado + '</strong></span>' +
+            '<span>Frete estimado (referência sem data declarada; confira a tabela vigente) (' + eixos + ' eixos): <strong>' + data.cotacoesCorridaEFrete.modalidades.freteRodoviarioAntt.formatado + '</strong></span>' +
             '<span>Total Pedágios: <strong style="color:#f59e0b;">' + data.pedagios.custoTotalFormatado + ' (' + data.pedagios.quantidadePracas + ' praças)</strong></span>' +
           '</div>' +
           pracas.map(p =>
